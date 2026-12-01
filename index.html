@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <title>本德 - 管理员后台</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
+    <!-- 🔒 固定版本 + 完整性校验：与客户端 vendor/supabase-2.117.2.umd.js 逐字节相同；CDN 内容被篡改时浏览器拒绝执行 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
     <style>
         @import url('https://fonts.googleapis.com/icon?family=Material+Icons');
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
@@ -259,7 +259,7 @@
                         <div class="month-btn" data-version="advanced" onclick="selectVersion('advanced',this)">高级会员①<div class="price" id="ver-price-advanced">--</div></div>
                         <div class="month-btn" data-version="normal" onclick="selectVersion('normal',this)">高级会员②<div class="price" id="ver-price-normal">--</div></div>
                         <div class="month-btn basic-tier-btn" data-version="basic" onclick="selectVersion('basic',this)" style="display:none;">普通会员<div class="price" id="ver-price-basic">--</div></div>
-                        <div class="month-btn custom-tier-btn" data-version="custom" onclick="selectVersion('custom',this)" style="display:none;">高山集团定制版<div class="price" id="ver-price-custom">--</div></div>
+                        <div class="month-btn custom-tier-btn" data-version="custom" onclick="selectVersion('custom',this)" style="display:none;">定制版<div class="price" id="ver-price-custom">--</div></div>
                     </div>
                     <div style="font-size:12px; color:#8a8a99; margin-bottom:16px; line-height:1.6;" class="renew-tier-note">⭐ 两档均为高级会员，会员权限完全相同（可使用全部高级模式），仅价格不同 · 价格由主管理设置。</div>
                     <div style="font-size:13px; color:#ccc; margin-bottom:12px; font-weight:bold;">选择续费月数</div>
@@ -324,7 +324,7 @@
                         <div class="month-btn" data-version="advanced" onclick="selectBatchVersion('advanced',this)">高级会员①<div class="price" id="batch-ver-price-advanced">--</div></div>
                         <div class="month-btn" data-version="normal" onclick="selectBatchVersion('normal',this)">高级会员②<div class="price" id="batch-ver-price-normal">--</div></div>
                         <div class="month-btn basic-tier-btn" data-version="basic" onclick="selectBatchVersion('basic',this)" style="display:none;">普通会员<div class="price" id="batch-ver-price-basic">--</div></div>
-                        <div class="month-btn custom-tier-btn" data-version="custom" onclick="selectBatchVersion('custom',this)" style="display:none;">高山集团定制版<div class="price" id="batch-ver-price-custom">--</div></div>
+                        <div class="month-btn custom-tier-btn" data-version="custom" onclick="selectBatchVersion('custom',this)" style="display:none;">定制版<div class="price" id="batch-ver-price-custom">--</div></div>
                     </div>
                     <div style="font-size:12px; color:#8a8a99; margin-bottom:16px; line-height:1.6;" class="renew-tier-note">⭐ 两档均为高级会员，会员权限完全相同（可使用全部高级模式），仅价格不同 · 价格由主管理设置。</div>
                     <div id="batch-user-list" style="max-height: 350px; overflow-y: auto; background: #121217; border-radius: 8px; border: 1px solid #333; margin-bottom: 15px;">
@@ -468,7 +468,7 @@
                             <span style="color:#b2bec3;">高级会员① <b id="sub-price-adv" style="color:#00d2d3;">-</b></span>
                             <span style="color:#b2bec3;">高级会员② <b id="sub-price-normal" style="color:#00b894;">-</b></span>
                             <span id="sub-price-basic-wrap" style="color:#b2bec3; display:none;">普通会员 <b id="sub-price-basic" style="color:#fdcb6e;">-</b></span>
-                            <span id="sub-price-custom-wrap" style="color:#b2bec3; display:none;">高山集团定制版 <b id="sub-price-custom" style="color:#00cec9;">-</b></span>
+                            <span id="sub-price-custom-wrap" style="color:#b2bec3; display:none;">定制版 <b id="sub-price-custom" style="color:#00cec9;">-</b></span>
                         </div>
                     </div>
                     <div id="admin-table-container" style="overflow-y: auto; flex: 1;">
@@ -915,13 +915,27 @@
 
         async function resetUserPass(uid, name, targetRole) {
             if (!checkPermission(targetRole)) return showCustomAlert("权限不足：无法操作超级管理员！");
-            const newPass = await showCustomPrompt(`请输入用户 [${name}] 的新密码:`);
-            if (newPass === null || newPass.length < 6) return showCustomAlert("密码长度至少6位");
-            const salt = dcodeIO.bcrypt.genSaltSync(10);
-            const hash = dcodeIO.bcrypt.hashSync(newPass, salt);
-            const { error } = await sbClient.from('users').update({ password_hash: hash }).eq('id', uid);
-            if (error) showCustomAlert("重置失败: " + error.message);
-            else showCustomAlert(`用户 [${name}] 密码已重置成功！`);
+            const raw = await showCustomPrompt(`请输入用户 [${name}] 的新密码:`);
+            if (raw === null) return; // 用户取消
+            // 与登录/注册全局约定一致：密码统一去首尾空格
+            const newPass = raw.trim();
+            if (newPass.length < 6) return showCustomAlert("密码长度至少6位");
+            // 🔐 2026-12-01 改为由服务端直接改写登录密码(与 admin.html 同一个 Edge Function)：
+            //    服务端校验调用者是管理员、目标在本次级可见范围内且不是超管，改完用户用新密码可立即登录。
+            //    旧写法在浏览器里算 bcrypt 写 users.password_hash，再靠用户登录时走 sync-auth-password 同步，已下线。
+            const resp = await sbClient.functions.invoke('admin-reset-password', {
+                body: { target_id: uid, new_password: newPass }
+            });
+            if (resp.error) {
+                let msg = resp.error.message || '请求失败';
+                // functions.invoke 非 2xx 时把响应体放在 error.context，取出后端中文提示
+                try { const j = await resp.error.context.json(); if (j && j.error) msg = j.error; } catch (_) {}
+                return showCustomAlert("重置失败：" + msg);
+            }
+            if (!resp.data || !resp.data.success) {
+                return showCustomAlert("重置失败：" + ((resp.data && resp.data.error) || '未知错误'));
+            }
+            showCustomAlert(`用户 [${name}] 密码已重置成功！`);
         }
 
         function switchAdminTab(tabId, btnElement) {
@@ -1254,7 +1268,7 @@
         // ══════ 续费价格档 → 续费单价(USDT/月)：取当前次级管理员自己的价格 ══════
         //   advanced=高级会员①(sub_price_advanced) / normal=高级会员②(sub_price_normal)：两档权限相同，均开通高级模式
         //   basic=普通会员(sub_price_basic)：仅主管理为本次级开启(sub_basic_enabled)时显示；只延长账号到期，不续高级
-        //   🆕 2026-11-04 custom=高山集团定制版(sub_price_custom)：主管理设了价才显示；只延长定制版到期
+        //   🆕 2026-11-04 custom=定制版(sub_price_custom)：主管理设了价才显示；只延长定制版到期
         function _basicTierOn() { return !!(currentUser && currentUser.sub_basic_enabled); }
         function _customTierOn() { return _subUnitPrice('custom') != null; }
         // 续费前从数据库重拉本人价格档：currentUser 只在登录/页面加载时读一次，页面开着(或标签页休眠后唤醒)期间
@@ -1287,7 +1301,7 @@
                 n.textContent = on
                     ? '⭐ 高级会员①/②权限完全相同（可使用全部高级模式），仅价格不同；普通会员只续账号时间，不续高级模式 · 价格由主管理设置。'
                     : (customOn ? '⭐ 高级会员①/②权限完全相同（可使用全部高级模式），仅价格不同 · 价格由主管理设置。' : '⭐ 两档均为高级会员，会员权限完全相同（可使用全部高级模式），仅价格不同 · 价格由主管理设置。');
-                if (customOn) n.textContent += ' 高山集团定制版只能用 Spokeo 与 USA People Search，到期日单独计算。';
+                if (customOn) n.textContent += ' 定制版只能用 Spokeo、USA People Search 与 Addresses.com，到期日单独计算。';
             });
         }
         function _subUnitPrice(version) {
@@ -1325,7 +1339,7 @@
             const uh = document.getElementById('renew-unit-price');
             if (uh) uh.textContent = _money(up) + ' USDT';
             // 🆕 2026-11-04 选定制版档时「当前到期」换成定制版到期，切回其它档恢复
-            if (version === 'custom') document.getElementById('renew-current-expiry').innerHTML = '高山集团定制版 · ' + _customExpiryHtml(renewState.customRow);
+            if (version === 'custom') document.getElementById('renew-current-expiry').innerHTML = '定制版 · ' + _customExpiryHtml(renewState.customRow);
             else document.getElementById('renew-current-expiry').textContent = renewState.accountExpiryText;
             document.getElementById('renew-next-btn').disabled = !(renewState.selectedVersion && renewState.selectedMonths);
         }
@@ -1380,7 +1394,7 @@
             }
             const overLive = targets.filter(u => !customTierLive(u, today) && ((u.expiry_date && String(u.expiry_date).slice(0, 10) >= today) || (u.name_mode_expiry && String(u.name_mode_expiry).slice(0, 10) >= today)));
             if (!overLive.length) return true;
-            return await showCustomConfirm((isBatch ? `所选用户中有 ${overLive.length} 人（${names(overLive)}）` : '该用户') + '的普通 / 高级会员还在期：定制版生效后，这段时间只能用 Spokeo 与 USA People Search，普通 / 高级的到期日照常走。\n确定继续下单吗？');
+            return await showCustomConfirm((isBatch ? `所选用户中有 ${overLive.length} 人（${names(overLive)}）` : '该用户') + '的普通 / 高级会员还在期：定制版生效后，这段时间只能用 Spokeo、USA People Search 与 Addresses.com，普通 / 高级的到期日照常走。\n确定继续下单吗？');
         }
 
         async function goToPayStep() {
@@ -1496,7 +1510,7 @@
                 <div style="background:#1a1a21;border:1px solid #26a17b;border-radius:16px;padding:40px;text-align:center;max-width:380px;box-shadow:0 20px 60px rgba(0,0,0,0.6);">
                     <div style="font-size:60px;margin-bottom:15px;">✅</div>
                     <div style="font-size:20px;font-weight:bold;color:#26a17b;margin-bottom:12px;">付款成功！</div>
-                    <div style="font-size:14px;color:#ccc;margin-bottom:6px;">已为 <span style="color:#fff;font-weight:bold;">${escapeHtml(renewState.username)}</span> 续期 <span style="color:#26a17b;font-weight:bold;">${months} 个月${renewState.selectedVersion === 'custom' ? '（高山集团定制版）' : renewState.selectedVersion === 'basic' ? '（普通会员）' : '（高级会员）'}</span></div>
+                    <div style="font-size:14px;color:#ccc;margin-bottom:6px;">已为 <span style="color:#fff;font-weight:bold;">${escapeHtml(renewState.username)}</span> 续期 <span style="color:#26a17b;font-weight:bold;">${months} 个月${renewState.selectedVersion === 'custom' ? '（定制版）' : renewState.selectedVersion === 'basic' ? '（普通会员）' : '（高级会员）'}</span></div>
                     <div style="font-size:13px;color:#888;margin-bottom:25px;">新到期日：<span style="color:#fdcb6e;">${newExpiryDisplay}</span></div>
                     <button onclick="document.getElementById('success-overlay').remove();closeRenewModal();loadAdminData();" style="background:#26a17b;color:#fff;border:none;border-radius:10px;padding:12px 40px;font-size:15px;font-weight:bold;cursor:pointer;">确 定</button>
                 </div>
@@ -1749,7 +1763,7 @@
                 <div style="background:#1a1a21;border:1px solid #26a17b;border-radius:16px;padding:40px;text-align:center;max-width:380px;box-shadow:0 20px 60px rgba(0,0,0,0.6);">
                     <div style="font-size:60px;margin-bottom:15px;">✅</div>
                     <div style="font-size:20px;font-weight:bold;color:#26a17b;margin-bottom:12px;">批量付款成功！</div>
-                    <div style="font-size:14px;color:#ccc;margin-bottom:25px;">已成功为选定的账户分配续费时间${batchRenewState.selectedVersion === 'custom' ? '（高山集团定制版）' : ''}。</div>
+                    <div style="font-size:14px;color:#ccc;margin-bottom:25px;">已成功为选定的账户分配续费时间${batchRenewState.selectedVersion === 'custom' ? '（定制版）' : ''}。</div>
                     <button onclick="document.getElementById('success-overlay').remove();closeBatchRenewModal();loadAdminData();" style="background:#26a17b;color:#fff;border:none;border-radius:10px;padding:12px 40px;font-size:15px;font-weight:bold;cursor:pointer;">确 定</button>
                 </div>
             `;
