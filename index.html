@@ -214,6 +214,41 @@
         .batch-user-info { display: flex; flex-direction: column; gap: 4px; }
         .batch-month-select { background: #1f1f2e; color: #fff; border: 1px solid #444; padding: 8px 12px; border-radius: 6px; outline: none; font-size: 13px; cursor: pointer; }
         .batch-month-select:focus { border-color: #26a17b; }
+
+        /* ===== 🆕 2026-12-03 服务器连接 · 动态住宅（次级自己的线路，只给自己名下的会员用） ===== */
+        .nav-item[hidden] { display: none; }
+        .res-eyebrow { font-size: 12px; color: #8a8a99; letter-spacing: 1px; margin-bottom: 4px; }
+        .res-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+        .res-head h2 { margin: 0; font-size: 18px; color: #fff; }
+        .res-chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid #33333f; color: #b2bec3; background: rgba(255,255,255,0.04); font-variant-numeric: tabular-nums; }
+        .res-chip.on { color: #2ee6a6; background: rgba(38,161,123,0.12); border-color: rgba(38,161,123,0.4); }
+        .res-chip.unset { color: #fdcb6e; background: rgba(253,203,110,0.08); border-color: rgba(253,203,110,0.3); }
+        .res-layout { display: grid; grid-template-columns: minmax(320px, 540px) minmax(260px, 1fr); gap: 20px; align-items: start; }
+        @media (max-width: 1100px) { .res-layout { grid-template-columns: 1fr; } }
+        .res-card { background: #14141e; border: 1px solid #2a2a31; border-radius: 12px; padding: 24px; }
+        .res-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+        .res-fields:disabled { opacity: .6; }
+        .res-fields .form-group { margin-bottom: 14px; }
+        .res-row { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
+        .res-switch { display: flex; align-items: center; gap: 8px; margin: 4px 0 18px; font-size: 14px; color: #e0e0e0; cursor: pointer; }
+        .res-switch input { width: 16px; height: 16px; accent-color: #26a17b; cursor: pointer; }
+        .res-actions { display: flex; align-items: center; gap: 10px; }
+        .res-actions .btn:disabled { opacity: .45; cursor: default; transform: none; }
+        #res-status { margin: 14px 0 0; font-size: 13px; color: #b2bec3; line-height: 1.6; min-height: 1.6em; }
+        #res-status.err { color: #ff7675; }
+        #res-status.ok { color: #2ee6a6; }
+        .res-layout .pay-notice { margin-top: 0; }
+        .res-layout .pay-notice-list { grid-template-columns: 1fr; }
+        /* 用户列表「线路」列 */
+        .line-cell { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+        .line-tag { font-size: 12px; font-weight: 600; white-space: nowrap; }
+        .line-tag.mine { color: #2ee6a6; }
+        .line-tag.warn { color: #fdcb6e; }
+        .line-tag.dc { color: #74b9ff; }
+        .line-tag.muted { color: #636e72; }
+        .line-cell .action-btn { margin-right: 0; }
+        .line-cell .action-btn:disabled { opacity: .45; cursor: wait; filter: none; }
+        .line-cell .action-btn[aria-disabled="true"] { opacity: .45; }
     </style>
 </head>
 <body>
@@ -448,6 +483,9 @@
         <button type="button" class="nav-item" onclick="switchAdminTab('admin-tab-orders', this)">
             <span class="material-icons" aria-hidden="true">receipt_long</span> 我的续费订单
         </button>
+        <button type="button" class="nav-item" id="nav-servers" hidden onclick="switchAdminTab('admin-tab-servers', this)">
+            <span class="material-icons" aria-hidden="true">dns</span> 服务器连接
+        </button>
         <div class="nav-item" style="margin-top: auto;" onclick="logout()">
             <span class="material-icons">logout</span> 退出登录
         </div>
@@ -478,6 +516,7 @@
                                     <th>用户名</th>
                                     <th>设备指纹 (HWID)</th>
                                     <th>状态</th>
+                                    <th>线路</th>
                                     <th>操作</th>
                                 </tr>
                             </thead>
@@ -520,6 +559,55 @@
                     </div>
                     <p id="order-history-status" role="status"></p>
                     <button type="button" class="btn btn-normal" id="order-history-more" hidden onclick="loadMyOrderHistory(true)">加载更多订单</button>
+                </div>
+                <!-- 🆕 2026-12-03 服务器连接 · 动态住宅：次级自己的线路，只给自己名下的会员用（各用各的，后端强制） -->
+                <div id="admin-tab-servers" class="setting-panel">
+                    <div class="res-eyebrow">服务器连接</div>
+                    <div class="res-head">
+                        <h2>动态住宅</h2>
+                        <span id="res-chip" class="res-chip">读取中…</span>
+                    </div>
+                    <div class="res-layout">
+                        <form id="res-form" class="res-card" autocomplete="off" onsubmit="saveMyResidential(event)">
+                            <fieldset id="res-fields" class="res-fields" disabled>
+                                <div class="res-row">
+                                    <div class="form-group">
+                                        <label for="res-host">网关主机</label>
+                                        <input id="res-host" type="text" class="form-input" required maxlength="253" placeholder="gw.dataimpulse.com" spellcheck="false" autocomplete="off">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="res-port">端口</label>
+                                        <input id="res-port" type="number" class="form-input" required min="1" max="65535" step="1" placeholder="823">
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="res-username">用户名（含地区后缀）</label>
+                                    <input id="res-username" type="text" class="form-input" maxlength="512" placeholder="例如 xxxxxxxx__cr.us" spellcheck="false" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="res-password">密码</label>
+                                    <input id="res-password" type="password" class="form-input" maxlength="2048" placeholder="填写账号密码" autocomplete="new-password">
+                                </div>
+                                <label class="res-switch"><input id="res-enabled" type="checkbox"> 启用我的动态住宅</label>
+                            </fieldset>
+                            <div class="res-actions">
+                                <button type="submit" class="btn btn-import" id="res-save" disabled>保存设置</button>
+                                <button type="button" class="btn btn-normal" id="res-reload" onclick="loadMyResidential()">重新读取</button>
+                            </div>
+                            <p id="res-status" role="status" aria-live="polite"></p>
+                        </form>
+                        <div class="pay-notice">
+                            <div class="pay-notice-title">使用须知</div>
+                            <ol class="pay-notice-list">
+                                <li>这是<b>你自己的</b>动态住宅，只给你名下的会员用；其他管理员名下的会员用不到。</li>
+                                <li>保存并启用后，到「用户管理」的「线路」一列，把需要的会员切到你的动态住宅。</li>
+                                <li>同一会员如果也在其他管理员名下，谁先切过去就用谁的；另一方只能看到，不能修改。</li>
+                                <li>会员的软件需要 <b>5.9.26 或更新版本</b>，旧版本切过来后无法启动。</li>
+                                <li>按流量计费，账号会发到会员的软件里使用：请只给信任的会员开通，并在 DataImpulse 后台设好流量上限。</li>
+                                <li>端口填 823（824 不支持）。修改设置后，在线会员约 2 分钟内自动生效；停用前请先把会员改回数据中心，否则他们会暂时无法使用。</li>
+                            </ol>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -803,12 +891,212 @@
             }
         }
 
+        // ============================================================
+        // 🆕 2026-12-03 服务器连接 · 动态住宅（次级自己的线路）
+        //   · 每个次级一条自己的线路(网关 + 账号)，只能切给【自己名下】的会员；各用各的，互不干扰。
+        //   · 规则全在数据库强制(sub_admin_get/save_residential_settings、admin_set_user_proxy_mode、触发器)：
+        //     只能读写自己的线路；只能动自己名下的会员；别的管理员分配的住宅会员改不了。这里只负责展示。
+        //   · 密码只存在服务端；页面只拿到「是否已设置密码」，密码框留空保存 = 保留原密码。
+        // ============================================================
+        const LINE_FIELDS = 'is_admin, proxy_access_mode, residential_owner_id, auto_webshare, auto_proton, auto_dataimpulse, auto_server4, auto_server5';
+        const LINE_FLAG_COLS = ['auto_webshare', 'auto_proton', 'auto_dataimpulse', 'auto_server4', 'auto_server5'];
+        let _lineColsOk = true;    // users 表有线路相关列（数据库已升级）
+        let _resState = null;      // 本人线路最近一次读到的设置；null = 还没读到
+        let _resReq = 0;
+        let _resSaving = false;
+
+        function _isSubAdmin() {
+            return !!(currentUser && currentUser.is_admin && (currentUser.role || '').trim() !== 'super');
+        }
+        // 本人线路能不能给会员用。没读到(null)时不拦，交给后端判断并提示。
+        function _resReady() {
+            return _resState === null || !!(_resState.enabled && _resState.username && _resState.password_configured);
+        }
+
+        // 后端报错 → 中文提示（不直接显示原始报错）
+        function _resErrText(err) {
+            const m = String((err && (err.message || err.details)) || '');
+            const map = [
+                ['Residential line not ready', '你的动态住宅还没有设置好或未启用，请先到「服务器连接」里填写并启用。'],
+                ['assigned by another administrator', '该会员的动态住宅由其他管理员分配，你不能修改。'],
+                ['outside your management scope', '该会员不在你的名下，无法操作。'],
+                ['owner must manage this member', '该会员不在你的名下，无法切到你的动态住宅。'],
+                ['for members only', '管理员账号不能使用动态住宅。'],
+                ['Invalid proxy host or port', '网关主机或端口格式不对：主机只填域名（例如 gw.dataimpulse.com），端口填 823。'],
+                ['Invalid residential proxy settings', '用户名或密码格式不对（用户名不能含空格或冒号）。'],
+                ['required to enable', '启用前请填写用户名和密码。'],
+                ['Only sub-administrators', '只有次级管理员可以设置自己的动态住宅。'],
+                ['requires an administrator', '需要管理员权限，请重新登录后再试。'],
+                ['mutually exclusive', '该会员的线路状态有冲突，请刷新列表后再试。'],
+            ];
+            for (const [key, text] of map) if (m.includes(key)) return text;
+            if (err) console.warn('[动态住宅]', err);
+            return '网络不稳定，请稍后重试。';
+        }
+
+        async function _fetchMyResidentialQuiet() {
+            try {
+                const { data, error } = await sbClient.rpc('sub_admin_get_residential_settings');
+                return (!error && data) ? data : null;
+            } catch (_) { return null; }
+        }
+
+        // 会员当前线路：mine=我的动态住宅 / other=其他管理员分配的动态住宅 / datacenter / disabled；null=判断不了
+        function _memberLine(u) {
+            if (!_lineColsOk || !u) return null;
+            const mode = u.proxy_access_mode ?? (LINE_FLAG_COLS.some(c => u[c] === true) ? 'datacenter' : 'disabled');
+            if (mode === 'residential') {
+                return (u.residential_owner_id != null && String(u.residential_owner_id) === String(currentUser.id)) ? 'mine' : 'other';
+            }
+            return mode === 'datacenter' ? 'datacenter' : 'disabled';
+        }
+
+        function _lineCellHtml(u) {
+            const line = _memberLine(u);
+            if (!line) return '<span class="line-tag muted">—</span>';
+            const canEdit = _isSubAdmin() && checkPermission(u.role) && u.is_admin !== true;   // 管理员账号不参与
+            const btn = (mode, text, bg, extra = '') =>
+                `<button type="button" class="action-btn line-btn" style="background:${bg};" data-uid="${escapeHtml(u.id)}" data-uname="${escapeHtml(u.username)}" data-mode="${mode}"${extra}>${text}</button>`;
+            if (line === 'mine') {
+                const live = _resState === null || _resState.enabled === true;
+                const tag = live ? '<span class="line-tag mine">我的动态住宅</span>'
+                    : '<span class="line-tag warn" title="你的动态住宅已停用，该会员暂时无法使用">我的动态住宅（已停用）</span>';
+                return `<div class="line-cell">${tag}${canEdit ? btn('datacenter', '改回数据中心', '#3d3d46') : ''}</div>`;
+            }
+            if (line === 'other') {
+                return _isSubAdmin()
+                    ? '<div class="line-cell"><span class="line-tag" style="color:#b2bec3;" title="由其他管理员分配，你不能修改">动态住宅（其他管理员）</span></div>'
+                    : '<div class="line-cell"><span class="line-tag mine">动态住宅</span></div>';
+            }
+            const tag = line === 'datacenter' ? '<span class="line-tag dc">数据中心</span>' : '<span class="line-tag muted">未开通</span>';
+            if (!canEdit) return `<div class="line-cell">${tag}</div>`;
+            const notReady = _resReady() ? '' : ' aria-disabled="true" title="请先到「服务器连接」设置并启用你的动态住宅"';
+            return `<div class="line-cell">${tag}${btn('residential', '切到我的住宅', '#26a17b', notReady)}</div>`;
+        }
+
+        async function setMemberLine(btn) {
+            if (!btn || btn.disabled || !_isSubAdmin()) return;
+            if (btn.getAttribute('aria-disabled') === 'true') {
+                return showCustomAlert('请先到「服务器连接」设置并启用你的动态住宅，再把会员切过去。');
+            }
+            const mode = btn.dataset.mode;
+            const uname = btn.dataset.uname || '';
+            const question = mode === 'residential'
+                ? `将会员 [${uname}] 切到你的动态住宅？\n会员的软件需要 5.9.26 或更新版本。`
+                : `将会员 [${uname}] 改回数据中心？`;
+            if (!await showCustomConfirm(question)) return;
+            btn.disabled = true;
+            try {
+                const { error } = await sbClient.rpc('admin_set_user_proxy_mode', { p_user_id: Number(btn.dataset.uid), p_mode: mode });
+                if (error) throw error;
+            } catch (e) {
+                btn.disabled = false;
+                return showCustomAlert('切换失败：' + _resErrText(e));
+            }
+            loadAdminData();
+        }
+
+        function _setResStatus(text, kind) {
+            const el = document.getElementById('res-status');
+            el.textContent = text || '';
+            el.className = kind || '';
+        }
+        function _resLock(fieldsLocked, reloadLocked) {
+            document.getElementById('res-fields').disabled = fieldsLocked;
+            document.getElementById('res-save').disabled = fieldsLocked;
+            document.getElementById('res-reload').disabled = reloadLocked;
+        }
+        function _renderResHead(s) {
+            const chip = document.getElementById('res-chip');
+            if (!s) { chip.className = 'res-chip'; chip.textContent = '读取失败'; return; }
+            const n = Number(s.assigned_count) || 0;
+            const configured = !!(s.username && s.password_configured);
+            if (s.enabled) { chip.className = 'res-chip on'; chip.textContent = `已启用 · ${n} 位会员在用`; }
+            else if (n > 0) { chip.className = 'res-chip unset'; chip.textContent = `已停用 · ${n} 位会员暂时无法使用`; }
+            else if (configured) { chip.className = 'res-chip'; chip.textContent = '未启用'; }
+            else { chip.className = 'res-chip unset'; chip.textContent = '未设置'; }
+        }
+        function _fillResForm(s) {
+            document.getElementById('res-host').value = s.host || 'gw.dataimpulse.com';
+            document.getElementById('res-port').value = s.port || 823;
+            document.getElementById('res-username').value = s.username || '';
+            document.getElementById('res-enabled').checked = s.enabled === true;
+            const pwd = document.getElementById('res-password');
+            pwd.value = '';
+            pwd.placeholder = s.password_configured ? '已设置，留空表示不修改' : '填写账号密码';
+        }
+
+        async function loadMyResidential() {
+            if (!_isSubAdmin() || _resSaving) return;
+            const req = ++_resReq;
+            _resLock(true, true);
+            _setResStatus('正在读取…');
+            try {
+                const { data, error } = await sbClient.rpc('sub_admin_get_residential_settings');
+                if (req !== _resReq) return;
+                if (error || !data) throw error || new Error('empty');
+                _resState = data;
+                _fillResForm(data);
+                _renderResHead(data);
+                _setResStatus('');
+                _resLock(false, false);
+            } catch (e) {
+                if (req !== _resReq) return;
+                _renderResHead(null);
+                _setResStatus('读取失败：' + _resErrText(e) + ' 可点「重新读取」再试。', 'err');
+                _resLock(true, false);   // 没读到原设置就不让保存，免得把原设置覆盖掉
+            }
+        }
+
+        async function saveMyResidential(event) {
+            event.preventDefault();
+            if (!_isSubAdmin() || _resSaving || _resState === null || document.getElementById('res-fields').disabled) return;
+            const form = document.getElementById('res-form');
+            if (!form.reportValidity()) return;
+            const host = document.getElementById('res-host').value.trim().toLowerCase();
+            const port = document.getElementById('res-port').valueAsNumber;
+            const username = document.getElementById('res-username').value.trim();
+            const pwdEl = document.getElementById('res-password');
+            const enabled = document.getElementById('res-enabled').checked;
+            if (!host || /[\s/:@?#]/.test(host)) return _setResStatus('网关主机只填域名，例如 gw.dataimpulse.com；端口单独填写。', 'err');
+            if (port === 824) return _setResStatus('端口 824 不支持，请填 823。', 'err');
+            if (/[\s:]/.test(username)) return _setResStatus('用户名不能含空格或冒号。', 'err');
+            if (enabled && (!username || (!pwdEl.value && !_resState.password_configured))) {
+                return _setResStatus('启用前请填写用户名和密码。', 'err');
+            }
+            const assigned = Number(_resState.assigned_count) || 0;
+            if (!enabled && _resState.enabled && assigned > 0
+                && !await showCustomConfirm(`有 ${assigned} 位会员正在用你的动态住宅。\n停用后他们将暂时无法使用，确定停用吗？`)) return;
+            _resSaving = true;
+            ++_resReq;
+            _resLock(true, true);
+            _setResStatus('正在保存…');
+            try {
+                const { data, error } = await sbClient.rpc('sub_admin_save_residential_settings', {
+                    p_host: host, p_port: port, p_username: username,
+                    p_password: pwdEl.value || null, p_enabled: enabled
+                });
+                if (error || !data) throw error || new Error('empty');
+                _resState = data;
+                _fillResForm(data);
+                _renderResHead(data);
+                _setResStatus(data.enabled ? '已保存，你的动态住宅已启用。' : '已保存，你的动态住宅未启用。', 'ok');
+                loadAdminData();   // 用户列表里「切到我的住宅」按钮跟着变
+            } catch (e) {
+                _setResStatus('保存失败：' + _resErrText(e), 'err');
+            } finally {
+                _resSaving = false;
+                _resLock(false, false);
+            }
+        }
+
         const _listedUsers = new Map();   // 🆕 2026-11-04 用户列表最近加载的行(uid → 行)，续费弹窗取到期日用
 
         async function loadAdminData() {
             if (!currentUser || !currentUser.is_admin) return;
 
             renderMyPrices();
+            document.getElementById('nav-servers').hidden = !_isSubAdmin();   // 🆕 2026-12-03 只有次级看得到「服务器连接」
 
             const tbody = document.getElementById('admin-user-list');
             const container = document.getElementById('admin-table-container');
@@ -816,8 +1104,10 @@
 
             // 仅在首次加载（列表为空）时显示加载提示，避免滚动条塌陷
             if (tbody.innerHTML.trim() === '') {
-                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#888;">加载中...</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#888;">加载中...</td></tr>';
             }
+            // 🆕 2026-12-03 还没读过本人线路时顺带读一次（决定「切到我的住宅」能不能点；读失败不影响列表）
+            const resPromise = (_isSubAdmin() && _resState === null) ? _fetchMyResidentialQuiet() : null;
 
             const search = document.getElementById('admin-search').value.trim();
             const { data: visRows, error: visErr } = await sbClient
@@ -828,18 +1118,23 @@
 
             const allowedIds = (visRows || []).map(r => r.target_user_id);
             if (allowedIds.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#888;">暂无可查看的用户</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#888;">暂无可查看的用户</td></tr>';
                 return;
             }
 
-            let query = sbClient.from('users')
-                .select('id, username, hwid, is_approved, role, expiry_date, remark, name_mode_expiry, custom_expiry, custom_visible')
-                .in('id', allowedIds)
-                .order('id');
-            if (search) query = query.or(`username.ilike.%${search}%,remark.ilike.%${search}%`);
-
-            const { data, error } = await query;
+            const baseFields = 'id, username, hwid, is_approved, role, expiry_date, remark, name_mode_expiry, custom_expiry, custom_visible';
+            const runQuery = (fields) => {
+                let query = sbClient.from('users').select(fields).in('id', allowedIds).order('id');
+                if (search) query = query.or(`username.ilike.%${search}%,remark.ilike.%${search}%`);
+                return query;
+            };
+            let { data, error } = await runQuery(baseFields + ', ' + LINE_FIELDS);
+            _lineColsOk = !error;
+            if (error && ['42703', 'PGRST204'].includes(error.code)) {   // 数据库还没升级：「线路」列显示「—」，其余照常
+                ({ data, error } = await runQuery(baseFields));
+            }
             if (error) return alert("加载失败");
+            if (resPromise) { const s = await resPromise; if (s) _resState = s; }
 
             tbody.innerHTML = '';
             _listedUsers.clear();
@@ -866,6 +1161,7 @@
                     </td>
                     <td title="${escapeHtml(u.hwid || '')}">${escapeHtml((u.hwid || '').substring(0, 10))}...</td>
                     <td><span class="status-badge ${u.is_approved ? 'status-ok' : 'status-ban'}">${u.is_approved ? '正常' : '封禁/待审'}</span></td>
+                    <td>${_lineCellHtml(u)}</td>
                     <td>
                         <button class="action-btn toggle-status-btn ${u.is_approved ? 'status-ban' : 'status-ok'}" data-uid="${u.id}" data-status="${u.is_approved}" data-role="${escapeHtml(u.role)}">${u.is_approved ? '封禁' : '批准'}</button>
                         <button class="action-btn reset-pass-btn" style="background: #0984e3;" data-uid="${u.id}" data-uname="${escapeHtml(u.username)}" data-role="${escapeHtml(u.role)}">重置</button>
@@ -880,7 +1176,8 @@
             tbody.querySelectorAll('.toggle-status-btn').forEach(btn => btn.onclick = (e) => toggleUserStatus(e.currentTarget.dataset.uid, e.currentTarget.dataset.status === 'true', e.currentTarget.dataset.role));
             tbody.querySelectorAll('.reset-pass-btn').forEach(btn => btn.onclick = (e) => resetUserPass(e.currentTarget.dataset.uid, e.currentTarget.dataset.uname, e.currentTarget.dataset.role));
             tbody.querySelectorAll('.renew-btn').forEach(btn => btn.onclick = (e) => openRenewModal(e.currentTarget.dataset.uid, e.currentTarget.dataset.uname, e.currentTarget.dataset.expiry));
-            
+            tbody.querySelectorAll('.line-btn').forEach(btn => btn.onclick = (e) => setMemberLine(e.currentTarget));   // 🆕 2026-12-03 线路切换
+
             // 恢复滚动位置，确保用户的视觉停留在操作前的地方
             if (container) {
                 setTimeout(() => { container.scrollTop = scrollPos; }, 10);
@@ -939,11 +1236,13 @@
         }
 
         function switchAdminTab(tabId, btnElement) {
+            if (tabId !== 'admin-tab-servers') document.getElementById('res-password').value = '';   // 🆕 2026-12-03 离开就清掉没保存的密码
             document.querySelectorAll('.setting-panel').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
             document.getElementById(tabId.replace('page-admin #', '')).classList.add('active');
             btnElement.classList.add('active');
             if (tabId === 'admin-tab-orders') loadMyOrderHistory();
+            if (tabId === 'admin-tab-servers') loadMyResidential();   // 🆕 2026-12-03 服务器连接 · 动态住宅
         }
 
         const orderPageSize = 30;
